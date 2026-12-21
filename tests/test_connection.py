@@ -124,3 +124,19 @@ async def test_control(token, api) -> None:
         await api.async_control_device("ZtTGUB8Li86z7TG9A7XTQY", {"mode": "cft"})
 
     assert len(mock.mock_calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_login_response_not_logged(api, mock_devices, caplog) -> None:
+    """The access token returned by login must never reach the logs."""
+    req_token = mock_response({"expire_at": 0, "token": "secret-token-123456"})
+    req_devices = mock_response(mock_devices)
+
+    caplog.set_level("DEBUG", logger="heatzypy.auth")
+    with patch(
+        "aiohttp.ClientSession.request", side_effect=[req_token(), req_devices()]
+    ):
+        await api.async_bindings()
+
+    assert "secret-token-123456" not in caplog.text
+    assert "password" not in caplog.text

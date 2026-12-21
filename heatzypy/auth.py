@@ -98,7 +98,8 @@ class Auth:
         except JSONDecodeError as error:
             raise UnexpectedResponse(f"Error while decoding Json ({error})") from error
 
-        logger.debug("RESPONSE: %s", json_response)
+        # Never log the login response: it carries the access token.
+        logger.debug("RESPONSE: %s", "<redacted>" if path == "login" else json_response)
 
         return json_response
 
