@@ -103,3 +103,20 @@ async def test_handle_status_change_ignores_unknown_device(websocket) -> None:
     await websocket._handle_status_change({"did": "nope", "online": False})
 
     callback.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_login_token_not_logged(websocket, caplog) -> None:
+    """The access token sent in login_req must never reach the logs."""
+    websocket.ws = Mock(closed=False, send_json=AsyncMock())
+    websocket._auth.async_get_token = AsyncMock(
+        return_value={"uid": "user-1", "token": "secret-token-123456"}
+    )
+    websocket._async_heartbeat = AsyncMock()
+
+    caplog.set_level("DEBUG", logger="heatzypy.websocket")
+    await websocket.async_login()
+
+    sent = websocket.ws.send_json.await_args.args[0]
+    assert sent["data"]["token"] == "secret-token-123456"
+    assert "secret-token-123456" not in caplog.text

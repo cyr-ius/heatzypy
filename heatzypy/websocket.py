@@ -322,7 +322,11 @@ class Websocket:
         if not self.ws or not self.is_connected:
             raise WebsocketError("Not connected to a Heatzy WebSocket")
 
-        logger.debug("WEBSOCKET >>> %s", payload)
+        # Never log the login command: it carries the access token.
+        logger.debug(
+            "WEBSOCKET >>> %s",
+            "<redacted login_req>" if payload.get("cmd") == "login_req" else payload,
+        )
         await self.ws.send_json(payload)
 
     def register_callback(self, callback: Callable[..., None]) -> None:
