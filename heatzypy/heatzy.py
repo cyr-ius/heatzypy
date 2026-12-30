@@ -77,6 +77,7 @@ class HeatzyClient:
         self, device_id: str, payload: dict[str, Any]
     ) -> None:
         """Control state of device with given id."""
+        logger.debug("Control %s: %s", device_id, payload)
         await self.async_request(f"control/{device_id}", "post", json=payload)
 
     async def async_close(self) -> None:

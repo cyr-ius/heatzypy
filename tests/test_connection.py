@@ -212,3 +212,14 @@ async def test_use_tls_false_is_deprecated() -> None:
     with pytest.warns(DeprecationWarning, match="clear text"):
         client = HeatzyClient("x", "y", use_tls=False)
     await client.async_close()
+
+
+@pytest.mark.asyncio
+@patch("heatzypy.auth.Auth.async_get_token")
+async def test_control_payload_is_logged(token, api, caplog) -> None:
+    """The control payload is logged by the client, for debugging."""
+    caplog.set_level("DEBUG", logger="heatzypy")
+    with patch("aiohttp.ClientSession.request", return_value=mock_response()()):
+        await api.async_control_device("did1", {"attrs": {"mode": "cft"}})
+
+    assert "Control did1: {'attrs': {'mode': 'cft'}}" in caplog.text

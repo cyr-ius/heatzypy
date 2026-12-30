@@ -66,8 +66,9 @@ class Auth:
                     url = URL.build(
                         scheme=self._scheme, host=self._host, path=f"{URL_PATH}/{path}"
                     )
-                    log_body = None if path == "login" else kwargs.get("json")
-                    logger.debug("Request: %s (%s) - %s", path, method, log_body)
+                    # Never log the body here: the login body carries the
+                    # password. Callers log the bodies that are safe to show.
+                    logger.debug("Request: %s (%s)", path, method)
                     response = await self._session.request(method, url, **kwargs)
                     response.raise_for_status()
                 break
