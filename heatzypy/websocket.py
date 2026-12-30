@@ -320,7 +320,11 @@ class Websocket:
     async def _handle_status_change(self, data: dict[str, Any]) -> None:
         """Handle a new status."""
         did = data.get("did")
-        if (device := self.devices.get(did)) is None or "online" not in data:
+        if (
+            did is None
+            or (device := self.devices.get(did)) is None
+            or "online" not in data
+        ):
             return
 
         # Same key as the `bindings` response, so consumers read one field.
