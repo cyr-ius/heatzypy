@@ -85,7 +85,9 @@ class Websocket:
     async def async_get_devices(self) -> dict[str, Any]:
         """Return all devices data while listen connection."""
         for did in self.devices:
-            payload = {"cmd": "c2s_read", "data": {"did": did}}
+            # names is required; Heatzy products are fixed-length and always
+            # return every data point, so it stays empty.
+            payload = {"cmd": "c2s_read", "data": {"did": did, "names": []}}
             await self._send_cmd(payload)
         return self.devices
 
@@ -214,7 +216,9 @@ class Websocket:
                             case "s2c_invalid_msg":
                                 await self._handle_invalid_msg(data)
                             case "s2c_noti":
-                                await self._handle_notification(data)
+                                await self._handle_notification(
+                                    data, message_data.get("req_sn")
+                                )
                             case "s2c_binding_changed":
                                 await self._handle_binding_change(data)
                             case "s2c_online_status":
@@ -271,9 +275,17 @@ class Websocket:
             if (did := device["did"]) not in self.subscribed_devices:
                 self.subscribed_devices.append(did)
 
-    async def _handle_notification(self, data: dict[str, Any]) -> None:
-        """Handle a notification receive by client."""
-        if did := data.get("did"):
+    async def _handle_notification(
+        self, data: dict[str, Any], req_sn: int | None = None
+    ) -> None:
+        """Handle a notification receive by client.
+
+        A notification that carries a req_sn must be acknowledged with c2s_ack.
+        """
+        did = data.get("did")
+        if did and req_sn is not None:
+            await self._send_cmd({"cmd": "c2s_ack", "res_sn": req_sn, "did": did})
+        if did:
             device = self.devices.get(did)
             if device and (attrs := data.get("attrs")):
                 device["attrs"] = attrs
@@ -298,9 +310,12 @@ class Websocket:
         if (did := data.get("did")) and (data.get("bind") is False):
             self.devices.pop(did, None)
         elif did:
+            # The bindings response lists the devices: {"devices": [...]}.
             bindings = await self._auth.async_request("bindings")
-            if bindings and (data := bindings.get(did, {})):
-                self.devices.update({did: data})
+            for info in (bindings or {}).get("devices", []):
+                if info.get("did") == did:
+                    self.devices[did] = info
+                    break
 
     async def _handle_status_change(self, data: dict[str, Any]) -> None:
         """Handle a new status."""
