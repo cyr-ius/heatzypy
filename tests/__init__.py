@@ -12,7 +12,7 @@ def load_fixture(filename: str) -> str:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def mock_response(resp_data=None, status_code=200) -> Generator[AsyncMock, None, None]:
+def mock_response(resp_data=None, status_code=200) -> Generator[AsyncMock]:
     """Mock aiohttp session request."""
     mock = AsyncMock()
     mock.return_value.headers = CIMultiDict({("Content-Type", "application/json")})

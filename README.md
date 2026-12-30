@@ -6,7 +6,7 @@ Check your config, enable or disable heater, change preset mode.
 
 ## Install
 
-Use the PIP package manager
+heatzypy requires Python 3.14 or newer. Use the PIP package manager
 
 ```bash
 $ pip install heatzypy
@@ -16,7 +16,7 @@ Or manually download and install the last version from github
 
 ```bash
 $ git clone https://github.com/cyr-ius/heatzypy.git
-$ python setup.py install
+$ pip install ./heatzypy
 ```
 
 ## Get started
