@@ -49,5 +49,5 @@ def mock_attribut(request):
 
 @pytest.fixture
 def mock_token():
-    """Mock devices."""
-    return {"expire_at": "", "token": "123456"}
+    """Mock login response."""
+    return {"expire_at": 0, "token": "123456", "uid": "user-1"}

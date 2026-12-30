@@ -52,6 +52,7 @@ class Websocket:
         self._last_update: dict[str, float] = {}
 
         self._callbacks: list[Callable[..., None]] = []
+        self._heartbeat_task: asyncio.Task[None] | None = None
 
     @property
     def is_connected(self) -> bool:
@@ -186,7 +187,17 @@ class Websocket:
             },
         }
         await self._send_cmd(payload)
-        asyncio.create_task(self._async_heartbeat())
+        # Keep a reference: asyncio only keeps weak references to tasks, and
+        # the task must be cancelled on disconnect or on a new login.
+        self._cancel_heartbeat()
+        self._heartbeat_task = asyncio.create_task(self._async_heartbeat())
+
+    def _cancel_heartbeat(self) -> None:
+        """Cancel the heartbeat task, unless it is the one running this code."""
+        task = self._heartbeat_task
+        self._heartbeat_task = None
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
 
     async def async_listen(self) -> None:
         """Listen for events on the WebSocket."""
@@ -204,9 +215,12 @@ class Websocket:
                 try:
                     message_data = message.json()
                     logger.debug("WEBSOCKET <<< %s", message_data)
+                    if not isinstance(message_data, dict):
+                        logger.warning("Received invalid message: %s", message)
+                        continue
                     data = message_data.get("data")
                     cmd = message_data.get("cmd")
-                    if data and cmd:
+                    if isinstance(data, dict) and data and cmd:
                         self.last_invalid_msg = None
                         match cmd:
                             case "login_res":
@@ -239,6 +253,7 @@ class Websocket:
 
     async def async_disconnect(self) -> None:
         """Disconnect from the WebSocket of a device."""
+        self._cancel_heartbeat()
         if not self.ws or not self.is_connected:
             return
 
@@ -270,9 +285,16 @@ class Websocket:
 
     async def _handle_subscription(self, data: dict[str, Any]) -> None:
         """Handle the response of subscription."""
-        devices = cast(list[Any], data.get("success"))
+        devices = data.get("success")
+        if not isinstance(devices, list):
+            logger.warning("Received invalid subscription response: %s", data)
+            return
         for device in devices:
-            if (did := device["did"]) not in self.subscribed_devices:
+            if (
+                isinstance(device, dict)
+                and (did := device.get("did"))
+                and did not in self.subscribed_devices
+            ):
                 self.subscribed_devices.append(did)
 
     async def _handle_notification(

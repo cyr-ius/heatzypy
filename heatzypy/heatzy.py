@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Self
+import warnings
 
 from aiohttp import ClientSession
 
@@ -27,6 +28,13 @@ class HeatzyClient:
         use_tls: bool = True,
     ) -> None:
         """Load parameters."""
+        if not use_tls:
+            warnings.warn(
+                "use_tls=False sends the password and the access token in clear "
+                "text; it is deprecated and will be removed in heatzypy 3.0",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         if region == "EU":
             host = EU_API_URL
         elif region == "US":
