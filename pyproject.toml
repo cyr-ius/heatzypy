@@ -16,28 +16,36 @@ classifiers = [
     "Programming Language :: Python",
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Framework :: AsyncIO",
     "Intended Audience :: Developers",
     "Topic :: Home Automation",
     "Typing :: Typed",
 ]
-requires-python = ">=3.11.0"
+# Same minimum as Home Assistant, the main user of the library.
+requires-python = ">=3.14"
+# Lower bounds only: Home Assistant pins its own versions, an upper bound
+# or an exact pin would conflict with them. aiohttp 3.14.4 fixes the known
+# advisories of the client and the WebSocket and needs yarl 1.25.1. The
+# tests-lowest workflow tests these bounds.
 dependencies    = [
-    "aiohttp>=3.8.1",
+    "aiohttp>=3.14.4",
+    "yarl>=1.25.1",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
+# Development tools, not published. ruff and mypy are pinned like their
+# pre-commit hooks; uv.lock pins the others, whose lower bounds keep the
+# lowest-direct resolution of the tests-lowest workflow installable.
 dev = [
-    "prek",
-    "ruff",
-    "pytest",
-    "pytest-asyncio",
-    "mypy",
-    "python-typing-update",
-    "yamllint",
+    "mypy==2.5.0",
+    "prek>=0.6.2",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "python-typing-update>=0.9.0",
+    "ruff==0.17.8",
+    "yamllint>=1.38.0",
 ]
 
 [project.urls]
@@ -52,7 +60,7 @@ platforms = ["any"]
 exclude = ["node_modules*"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.14"
 packages = ["heatzypy"]
 strict = true
 warn_unreachable = true
