@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from unittest.mock import AsyncMock, Mock
 
+import aiohttp
 from aiohttp import ClientConnectionResetError
 import pytest
 
@@ -120,3 +121,91 @@ async def test_login_token_not_logged(websocket, caplog) -> None:
     sent = websocket.ws.send_json.await_args.args[0]
     assert sent["data"]["token"] == "secret-token-123456"
     assert "secret-token-123456" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_get_devices_sends_names(websocket) -> None:
+    """c2s_read carries the required names field, empty for Heatzy products."""
+    websocket.ws = Mock(closed=False, send_json=AsyncMock())
+    websocket.devices = {"did1": {"did": "did1"}}
+
+    await websocket.async_get_devices()
+
+    websocket.ws.send_json.assert_awaited_once_with(
+        {"cmd": "c2s_read", "data": {"did": "did1", "names": []}}
+    )
+
+
+@pytest.mark.asyncio
+async def test_notification_with_req_sn_is_acknowledged(websocket) -> None:
+    """A notification with a req_sn is acknowledged with c2s_ack."""
+    websocket.ws = Mock(closed=False, send_json=AsyncMock())
+    websocket.devices = {"did1": {"did": "did1"}}
+
+    await websocket._handle_notification(
+        {"did": "did1", "attrs": {"mode": "eco"}}, req_sn=7
+    )
+
+    websocket.ws.send_json.assert_awaited_once_with(
+        {"cmd": "c2s_ack", "res_sn": 7, "did": "did1"}
+    )
+    assert websocket.devices["did1"]["attrs"] == {"mode": "eco"}
+
+
+@pytest.mark.asyncio
+async def test_notification_without_req_sn_is_not_acknowledged(websocket) -> None:
+    """A notification without req_sn (a reply to a read or write) needs no ack."""
+    websocket.ws = Mock(closed=False, send_json=AsyncMock())
+    websocket.devices = {"did1": {"did": "did1"}}
+
+    await websocket._handle_notification({"did": "did1", "attrs": {"mode": "eco"}})
+
+    websocket.ws.send_json.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_listen_passes_req_sn_to_notification(websocket) -> None:
+    """The req_sn sits beside data in s2c_noti: it reaches the handler."""
+    message = Mock(type=aiohttp.WSMsgType.TEXT)
+    message.json.return_value = {
+        "cmd": "s2c_noti",
+        "req_sn": 3,
+        "data": {"did": "did1", "attrs": {"mode": "eco"}},
+    }
+    websocket.ws = Mock()
+    websocket.ws.closed = False
+
+    async def receive():
+        websocket.ws.closed = True
+        return message
+
+    websocket.ws.receive = receive
+    websocket._handle_notification = AsyncMock()
+
+    await websocket.async_listen()
+
+    websocket._handle_notification.assert_awaited_once_with(
+        {"did": "did1", "attrs": {"mode": "eco"}}, 3
+    )
+
+
+@pytest.mark.asyncio
+async def test_binding_change_adds_new_device(websocket) -> None:
+    """A newly bound device is read from the devices list of the bindings."""
+    websocket._auth.async_request = AsyncMock(
+        return_value={"devices": [{"did": "other"}, {"did": "did2", "dev_alias": "x"}]}
+    )
+
+    await websocket._handle_binding_change({"did": "did2", "bind": True})
+
+    assert websocket.devices == {"did2": {"did": "did2", "dev_alias": "x"}}
+
+
+@pytest.mark.asyncio
+async def test_binding_change_removes_unbound_device(websocket) -> None:
+    """An unbound device is forgotten."""
+    websocket.devices = {"did1": {"did": "did1"}}
+
+    await websocket._handle_binding_change({"did": "did1", "bind": False})
+
+    assert websocket.devices == {}
