@@ -57,39 +57,50 @@ class Auth:
             await self.async_get_token()
             kwargs["headers"].update({"X-Gizwits-User-Token": self._access_token})
 
-        try:
-            async with asyncio.timeout(self._timeout):
-                url = URL.build(
-                    scheme=self._scheme, host=self._host, path=f"{URL_PATH}/{path}"
-                )
-                log_body = None if path == "login" else kwargs.get("json")
-                logger.debug("Request: %s (%s) - %s", path, method, log_body)
-                response = await self._session.request(method, url, **kwargs)
-                response.raise_for_status()
-        except ClientResponseError as error:
-            if method == "get":
-                raise RetrieveFailed(
-                    f"{path} not retrieved ({error.status})"
+        # Count the retries per call: a failed command must not use up the
+        # retries of the next ones.
+        retries_left = self._retry
+        while True:
+            try:
+                async with asyncio.timeout(self._timeout):
+                    url = URL.build(
+                        scheme=self._scheme, host=self._host, path=f"{URL_PATH}/{path}"
+                    )
+                    # Never log the body here: the login body carries the
+                    # password. Callers log the bodies that are safe to show.
+                    logger.debug("Request: %s (%s)", path, method)
+                    response = await self._session.request(method, url, **kwargs)
+                    response.raise_for_status()
+                break
+            except ClientResponseError as error:
+                if method == "get":
+                    raise RetrieveFailed(
+                        f"{path} not retrieved ({error.status})"
+                    ) from error
+                if path == "login":
+                    raise AuthenticationFailed(
+                        f"{error.message} ({error.status})"
+                    ) from error
+                if (
+                    method == "post"
+                    and error.status in (400, 500, 502)
+                    and retries_left > 0
+                ):
+                    retries_left -= 1
+                    await asyncio.sleep(3)
+                    continue
+                raise CommandFailed(
+                    f"Cmd failed {path} with {kwargs.get('json')} ({error.status} {error.message})"
                 ) from error
-            if path == "login":
-                raise AuthenticationFailed(
-                    f"{error.message} ({error.status})"
+            # CancelledError is not caught: a cancelled task must stop.
+            except TimeoutError as error:
+                raise TimeoutExceededError(
+                    "Timeout occurred while connecting to Heatzy."
                 ) from error
-            if method == "post" and error.status in [400, 500, 502] and self._retry > 0:
-                self._retry -= 1
-                await asyncio.sleep(3)
-                return await self.async_request(path, method, **kwargs)
-            raise CommandFailed(
-                f"Cmd failed {path} with {kwargs.get('json')} ({error.status} {error.message})"
-            ) from error
-        except (TimeoutError, asyncio.CancelledError) as error:
-            raise TimeoutExceededError(
-                "Timeout occurred while connecting to Heatzy."
-            ) from error
-        except (ClientError, socket.gaierror) as error:
-            raise HttpRequestFailed(
-                "Error occurred while communicating with Heatzy."
-            ) from error
+            except (ClientError, socket.gaierror) as error:
+                raise HttpRequestFailed(
+                    "Error occurred while communicating with Heatzy."
+                ) from error
 
         json_response: dict[str, Any] = {}
         try:
@@ -108,7 +119,16 @@ class Auth:
         if force or self._expire_at < time():
             payload = {"username": self._username, "password": self._password}
             token = await self.async_request("login", "post", json=payload)
-            self._expire_at = token.get("expire_at")
-            self._access_token = token.get("token")
+            access_token = token.get("token")
+            expire_at = token.get("expire_at")
+            if (
+                not isinstance(access_token, str)
+                or not access_token
+                or not isinstance(expire_at, int | float)
+                or isinstance(expire_at, bool)
+            ):
+                raise UnexpectedResponse("Login response without token or expiry")
+            self._expire_at = expire_at
+            self._access_token = access_token
 
             return token

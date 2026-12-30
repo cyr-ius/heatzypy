@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from unittest.mock import AsyncMock, Mock
 
@@ -209,3 +210,99 @@ async def test_binding_change_removes_unbound_device(websocket) -> None:
     await websocket._handle_binding_change({"did": "did1", "bind": False})
 
     assert websocket.devices == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"success": None},
+        {"success": "did1"},
+        {"success": [None, {}, {"did": None}, "did1"]},
+    ],
+)
+async def test_subscription_ignores_invalid_response(websocket, data) -> None:
+    """An unexpected subscribe_res does not raise and subscribes nothing."""
+    await websocket._handle_subscription(data)
+
+    assert websocket.subscribed_devices == []
+
+
+@pytest.mark.asyncio
+async def test_subscription_records_devices(websocket) -> None:
+    """subscribe_res records each subscribed device once."""
+    await websocket._handle_subscription(
+        {"success": [{"did": "did1"}, {"did": "did1"}, {"did": "did2"}]}
+    )
+
+    assert websocket.subscribed_devices == ["did1", "did2"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload", [["not", "a", "dict"], {"cmd": "subscribe_res", "data": [1]}]
+)
+async def test_listen_ignores_malformed_message(websocket, payload) -> None:
+    """A JSON message of an unexpected shape does not stop the listener."""
+    message = Mock(type=aiohttp.WSMsgType.TEXT)
+    message.json.return_value = payload
+    websocket.ws = Mock()
+    websocket.ws.closed = False
+
+    async def receive():
+        websocket.ws.closed = True
+        return message
+
+    websocket.ws.receive = receive
+    websocket._handle_subscription = AsyncMock()
+
+    await websocket.async_listen()
+
+    websocket._handle_subscription.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_login_replaces_and_disconnect_cancels_heartbeat(websocket) -> None:
+    """The heartbeat task is kept, replaced on a new login, cancelled on disconnect."""
+    websocket.ws = Mock(closed=False, send_json=AsyncMock(), close=AsyncMock())
+    websocket._auth.async_get_token = AsyncMock(
+        return_value={"uid": "user-1", "token": "token"}
+    )
+
+    async def heartbeat() -> None:
+        await asyncio.sleep(3600)
+
+    websocket._async_heartbeat = heartbeat
+
+    await websocket.async_login()
+    first = websocket._heartbeat_task
+    await websocket.async_login()
+    second = websocket._heartbeat_task
+    await asyncio.sleep(0)
+
+    assert first is not None and first.cancelled()
+    assert second is not None and not second.done()
+
+    await websocket.async_disconnect()
+    await asyncio.sleep(0)
+
+    assert second.cancelled()
+    assert websocket._heartbeat_task is None
+    websocket.ws.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_failure_closes_without_cancelling_itself(websocket) -> None:
+    """A failed ping closes the websocket from the heartbeat task itself."""
+    websocket.ws = Mock(closed=False, close=AsyncMock())
+    websocket.async_ping = AsyncMock(
+        side_effect=ClientConnectionResetError("Cannot write to closing transport")
+    )
+    task = asyncio.create_task(websocket._async_heartbeat())
+    websocket._heartbeat_task = task
+
+    await task
+
+    assert not task.cancelled()
+    websocket.ws.close.assert_awaited_once()

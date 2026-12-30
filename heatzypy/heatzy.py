@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Self
+import warnings
 
 from aiohttp import ClientSession
 
@@ -27,6 +28,13 @@ class HeatzyClient:
         use_tls: bool = True,
     ) -> None:
         """Load parameters."""
+        if not use_tls:
+            warnings.warn(
+                "use_tls=False sends the password and the access token in clear "
+                "text; it is deprecated and will be removed in heatzypy 3.0",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         if region == "EU":
             host = EU_API_URL
         elif region == "US":
@@ -69,6 +77,7 @@ class HeatzyClient:
         self, device_id: str, payload: dict[str, Any]
     ) -> None:
         """Control state of device with given id."""
+        logger.debug("Control %s: %s", device_id, payload)
         await self.async_request(f"control/{device_id}", "post", json=payload)
 
     async def async_close(self) -> None:
